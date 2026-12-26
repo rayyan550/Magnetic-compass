@@ -43,12 +43,10 @@ progress{width:240px;accent-color:var(--gold)}
     <circle id="bubble" r="11" fill="none" stroke="var(--gold)" stroke-width="2"/>
   </svg>
   <div>
-    <p id="status">Tap Start to use the phone’s compass.</p>
-    <p class="dim" id="extra">Hold the phone flat. You can drag the dial to try it.</p>
+    <p id="status">Starting compass…</p>
+    <p class="dim" id="extra">Hold the phone flat.</p>
   </div>
   <div class="buttons">
-    <button class="primary" id="start">Start</button>
-    <button id="lock">Lock bearing</button>
     <button id="calBtn">Calibrate</button>
   </div>
 </main>
@@ -82,10 +80,9 @@ for(let a=0;a<360;a+=5){
     s+=`<text transform="rotate(${a}) translate(0 ${c?-92:-102})" text-anchor="middle" dominant-baseline="middle" fill="${a?'var(--ink)':'var(--red)'}" font-size="${c?28:12}" font-weight="${c?700:400}">${c||a}</text>`;
   }
 }
-s+='<path id="mark" d="M0-150 7-138 0-126-7-138Z" fill="var(--gold)" display="none"/>';
 $('dial').innerHTML=s;
 
-let target=0, shown=0, locked=null, live=false, gotData=false;
+let target=0, shown=0, live=false, gotData=false;
 const norm=d=>((d%360)+360)%360;
 const diff=(a,b)=>norm(a-b+180)-180;
 
@@ -95,10 +92,6 @@ function render(){
   $('dial').setAttribute('transform',`rotate(${-shown})`);
   $('heading').textContent=h+'°';
   $('dir').textContent=names[Math.round(h/45)%8];
-  if(locked!==null){
-    const d=Math.round(diff(locked,h));
-    $('extra').textContent=Math.abs(d)<3?`On bearing ${locked}°`:`Turn ${d>0?'right':'left'} ${Math.abs(d)}° to reach ${locked}°`;
-  }
   requestAnimationFrame(render);
 }
 render();
@@ -181,29 +174,24 @@ async function start(){
       if(await DeviceOrientationEvent.requestPermission()!=='granted')throw 0;
       if(window.DeviceMotionEvent?.requestPermission)await DeviceMotionEvent.requestPermission().catch(()=>{});
     }
-  }catch(e){$('status').textContent='Motion access was blocked. Allow it in browser settings, then tap Start.';return}
+  }catch(e){$('status').textContent='Motion access was blocked. Allow it in browser settings, then reopen the app.';return}
   addEventListener('ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation',onOrient);
   addEventListener('devicemotion',onMotion);
   $('status').textContent='Waiting for the sensor…';
-  $('start').hidden=true;
   setTimeout(()=>{
     if(!gotData){
       $('status').textContent='No compass data. Use a phone, and open the page directly in Chrome or Safari.';
-      $('start').hidden=false;
     }
   },3000);
 }
 
-$('start').onclick=start;
+// iPhone only allows the permission request after a tap; other phones start at once
+if(window.DeviceOrientationEvent?.requestPermission){
+  $('status').textContent='Tap anywhere to allow the compass.';
+  addEventListener('click',start,{once:true});
+}else start();
 $('calBtn').onclick=()=>openCal('Do this whenever the direction looks wrong.');
 $('close').onclick=closeCal;
-$('lock').onclick=()=>{
-  locked=locked===null?Math.round(norm(shown))%360:null;
-  $('lock').textContent=locked===null?'Lock bearing':'Clear bearing';
-  const m=$('mark');
-  if(locked===null){m.setAttribute('display','none');$('extra').textContent='Hold the phone flat.'}
-  else{m.removeAttribute('display');m.setAttribute('transform',`rotate(${locked})`)}
-};
 
 // Drag to try without a sensor
 let drag=null;
