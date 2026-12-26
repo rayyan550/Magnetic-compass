@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Compass</title>
+<meta name="claude:search" content="A smartphone magnetic compass. It shows the live heading on a rotating dial, lets you lock a bearing, and guides a figure-8 calibration. Dark blue screen with a red north marker.">
+<style>
+:root{--bg:#0d2230;--face:#12303f;--ink:#eef4f2;--dim:#8fabb5;--red:#ff4d3d;--gold:#ffc857;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:dark}
+*{box-sizing:inherit;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:420px;min-height:100%;padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:12px;text-align:center}
+#heading{font-size:4.5rem;font-weight:200;font-variant-numeric:tabular-nums;line-height:1}
+#dir{font-size:1.2rem;color:var(--gold)}
+.dim{color:var(--dim);font-size:.9rem}
+#compass{width:min(100%,360px,50vh);touch-action:none}
+.buttons{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;padding:11px 18px;border-radius:30px;border:1px solid var(--dim);background:none;color:var(--ink)}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--gold)}
+#cal{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+[hidden]{display:none!important}
+progress{width:240px;accent-color:var(--gold)}
+#cal svg{width:260px}
+</style>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#0d2230">
+<style>#splash{position:fixed;inset:0;z-index:20;background:#0d2230;display:flex;align-items:center;justify-content:center;transition:opacity .3s}#splash img{width:160px;height:160px}</style>
+</head>
+<body>
+<div id="splash"><img src="icon.png" alt="Compass"></div>
+<main>
+  <div>
+    <div id="heading">0°</div>
+    <div id="dir">North</div>
+  </div>
+  <svg id="compass" viewBox="-160 -160 320 320" role="img" aria-label="Compass dial">
+    <circle r="140" fill="var(--face)"/>
+    <g id="dial"></g>
+    <path d="M0-158 9-141H-9Z" fill="var(--ink)"/>
+    <path d="M-18 0H18M0-18V18" stroke="var(--dim)"/>
+    <circle id="bubble" r="11" fill="none" stroke="var(--gold)" stroke-width="2"/>
+  </svg>
+  <div>
+    <p id="status">Tap Start to use the phone’s compass.</p>
+    <p class="dim" id="extra">Hold the phone flat. You can drag the dial to try it.</p>
+  </div>
+  <div class="buttons">
+    <button class="primary" id="start">Start</button>
+    <button id="lock">Lock bearing</button>
+    <button id="calBtn">Calibrate</button>
+  </div>
+</main>
+
+<div id="cal" role="dialog" aria-labelledby="calTitle" hidden>
+  <h2 id="calTitle">Move your phone in a figure 8</h2>
+  <svg viewBox="-130 -70 260 140" aria-hidden="true">
+    <path id="eight" d="M0 0C30-55 110-55 110 0S30 55 0 0-110-55-110 0-30 55 0 0Z" fill="none" stroke="var(--dim)" stroke-width="3" stroke-dasharray="6 7"/>
+    <rect x="-11" y="-19" width="22" height="38" rx="5" fill="var(--gold)">
+      <animateMotion dur="3s" repeatCount="indefinite" rotate="0"><mpath href="#eight"/></animateMotion>
+    </rect>
+  </svg>
+  <p id="why"></p>
+  <p class="dim">Twist and tilt your wrist as you go. Stay away from magnets, metal tables, laptops and magnetic phone cases.</p>
+  <progress id="prog" max="100" value="0" aria-label="Calibration motion"></progress>
+  <p id="pct">0%</p>
+  <button id="close">Skip</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const names=['North','North-east','East','South-east','South','South-west','West','North-west'];
+
+// Dial
+let s='';
+for(let a=0;a<360;a+=5){
+  const big=a%30===0;
+  s+=`<line y1="-136" y2="${big?-120:-128}" stroke="${a?'var(--dim)':'var(--red)'}" stroke-width="${big?2.5:1}" transform="rotate(${a})"/>`;
+  if(big){
+    const c={0:'N',90:'E',180:'S',270:'W'}[a];
+    s+=`<text transform="rotate(${a}) translate(0 ${c?-92:-102})" text-anchor="middle" dominant-baseline="middle" fill="${a?'var(--ink)':'var(--red)'}" font-size="${c?28:12}" font-weight="${c?700:400}">${c||a}</text>`;
+  }
+}
+s+='<path id="mark" d="M0-150 7-138 0-126-7-138Z" fill="var(--gold)" display="none"/>';
+$('dial').innerHTML=s;
+
+let target=0, shown=0, locked=null, live=false, gotData=false;
+const norm=d=>((d%360)+360)%360;
+const diff=(a,b)=>norm(a-b+180)-180;
+
+function render(){
+  shown+=diff(target,shown)*0.18;
+  const h=Math.round(norm(shown))%360;
+  $('dial').setAttribute('transform',`rotate(${-shown})`);
+  $('heading').textContent=h+'°';
+  $('dir').textContent=names[Math.round(h/45)%8];
+  if(locked!==null){
+    const d=Math.round(diff(locked,h));
+    $('extra').textContent=Math.abs(d)<3?`On bearing ${locked}°`:`Turn ${d>0?'right':'left'} ${Math.abs(d)}° to reach ${locked}°`;
+  }
+  requestAnimationFrame(render);
+}
+render();
+
+// Calibration
+let calOpen=false, turned=[0,0,0], lastMotion=0, lastOri=null, spin=0, jumps=[], lastPrompt=0, lastRaw=null;
+
+function openCal(reason){
+  calOpen=true;turned=[0,0,0];lastOri=null;lastPrompt=Date.now();
+  $('why').textContent=reason;
+  $('prog').value=0;$('pct').textContent='0%';
+  $('close').textContent='Skip';
+  $('cal').hidden=false;
+}
+function closeCal(){calOpen=false;lastPrompt=Date.now();jumps=[];$('cal').hidden=true}
+function autoCal(reason){
+  if(!calOpen&&Date.now()-lastPrompt>45000)openCal(reason);
+}
+function addTurn(x,y,z){
+  turned[0]+=x;turned[1]+=y;turned[2]+=z;
+  const p=Math.floor(turned.reduce((t,v)=>t+Math.min(v/360,1),0)/3*100);
+  $('prog').value=p;
+  $('pct').textContent=p<100?p+'%':'Motion complete. Check the heading against a known direction.';
+  if(p>=100){$('close').textContent='Done';navigator.vibrate&&navigator.vibrate(100)}
+}
+
+function onMotion(e){
+  const r=e.rotationRate;
+  if(!r||r.alpha===null)return;
+  const now=performance.now(), dt=Math.min((now-lastMotion)/1000,.1);
+  lastMotion=now;
+  spin=Math.hypot(r.alpha,r.beta,r.gamma);
+  if(calOpen&&spin>15)addTurn(Math.abs(r.alpha)*dt,Math.abs(r.beta)*dt,Math.abs(r.gamma)*dt);
+}
+
+function onOrient(e){
+  let h=null;
+  const ios=typeof e.webkitCompassHeading==='number';
+  if(ios){
+    h=e.webkitCompassHeading;
+    const acc=e.webkitCompassAccuracy;
+    if(acc<0||acc>25)autoCal('Your phone reports low compass accuracy.');
+  }else if(e.alpha!==null&&(e.absolute||e.type==='deviceorientationabsolute')){
+    h=360-e.alpha;
+  }else{
+    if(!gotData&&e.alpha!==null)$('status').textContent='This browser gives no north reference, only rotation.';
+    return;
+  }
+  h=norm(h+(screen.orientation?.angle||0));
+  gotData=true;live=true;
+  target=h;
+  $('status').textContent='Live, magnetic north';
+
+  // Gyro missing: measure calibration motion from orientation changes
+  const o=[e.alpha||0,e.beta||0,e.gamma||0];
+  if(calOpen&&lastOri&&performance.now()-lastMotion>1000){
+    const c=o.map((v,i)=>Math.min(Math.abs(diff(v,lastOri[i])),20));
+    addTurn(...c);
+  }
+  lastOri=o;
+
+  // Heading jumping while the phone is nearly still suggests interference
+  const beta=e.beta||0, gamma=e.gamma||0, now=Date.now();
+  if(lastRaw!==null&&spin<8&&performance.now()-lastMotion<500&&Math.abs(beta)<45&&Math.abs(gamma)<45&&Math.abs(diff(h,lastRaw))>12){
+    jumps=jumps.filter(t=>now-t<4000);jumps.push(now);
+    if(jumps.length>=4)autoCal('The heading is jumping while the phone is still.');
+  }
+  lastRaw=h;
+
+  $('bubble').setAttribute('cx',Math.max(-60,Math.min(60,gamma)));
+  $('bubble').setAttribute('cy',Math.max(-60,Math.min(60,beta)));
+  if(Math.abs(beta)>45||Math.abs(gamma)>45)$('status').textContent='Hold the phone flatter for an accurate reading';
+}
+
+async function start(){
+  if(!window.isSecureContext){$('status').textContent='Sensors need HTTPS. Open this from a secure address.';return}
+  if(!window.DeviceOrientationEvent){$('status').textContent='This browser has no orientation sensor support.';return}
+  try{
+    if(DeviceOrientationEvent.requestPermission){
+      if(await DeviceOrientationEvent.requestPermission()!=='granted')throw 0;
+      if(window.DeviceMotionEvent?.requestPermission)await DeviceMotionEvent.requestPermission().catch(()=>{});
+    }
+  }catch(e){$('status').textContent='Motion access was blocked. Allow it in browser settings, then tap Start.';return}
+  addEventListener('ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation',onOrient);
+  addEventListener('devicemotion',onMotion);
+  $('status').textContent='Waiting for the sensor…';
+  $('start').hidden=true;
+  setTimeout(()=>{
+    if(!gotData){
+      $('status').textContent='No compass data. Use a phone, and open the page directly in Chrome or Safari.';
+      $('start').hidden=false;
+    }
+  },3000);
+}
+
+$('start').onclick=start;
+$('calBtn').onclick=()=>openCal('Do this whenever the direction looks wrong.');
+$('close').onclick=closeCal;
+$('lock').onclick=()=>{
+  locked=locked===null?Math.round(norm(shown))%360:null;
+  $('lock').textContent=locked===null?'Lock bearing':'Clear bearing';
+  const m=$('mark');
+  if(locked===null){m.setAttribute('display','none');$('extra').textContent='Hold the phone flat.'}
+  else{m.removeAttribute('display');m.setAttribute('transform',`rotate(${locked})`)}
+};
+
+// Drag to try without a sensor
+let drag=null;
+const angle=e=>{const r=$('compass').getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI};
+$('compass').onpointerdown=e=>{if(!live){drag=angle(e);$('compass').setPointerCapture(e.pointerId)}};
+$('compass').onpointermove=e=>{if(drag!==null&&!live){const a=angle(e);target=norm(target-diff(a,drag));drag=a}};
+$('compass').onpointerup=$('compass').onpointercancel=()=>drag=null;
+</script>
+<script>
+addEventListener('load',()=>setTimeout(()=>{
+  const s=document.getElementById('splash');
+  s.style.opacity=0;setTimeout(()=>s.remove(),300);
+},600));
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
