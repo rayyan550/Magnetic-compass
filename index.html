@@ -28,10 +28,8 @@ progress{width:240px;accent-color:var(--gold)}
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="theme-color" content="#0d2230">
-<style>#splash{position:fixed;inset:0;z-index:20;background:#0d2230;display:flex;align-items:center;justify-content:center;transition:opacity .3s}#splash img{width:160px;height:160px}</style>
 </head>
 <body>
-<div id="splash"><img src="icon.png" alt="Compass"></div>
 <main>
   <div>
     <div id="heading">0°</div>
@@ -215,10 +213,6 @@ $('compass').onpointermove=e=>{if(drag!==null&&!live){const a=angle(e);target=no
 $('compass').onpointerup=$('compass').onpointercancel=()=>drag=null;
 </script>
 <script>
-addEventListener('load',()=>setTimeout(()=>{
-  const s=document.getElementById('splash');
-  s.style.opacity=0;setTimeout(()=>s.remove(),300);
-},600));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
