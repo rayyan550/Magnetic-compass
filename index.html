@@ -189,7 +189,19 @@ async function start(){
 if(window.DeviceOrientationEvent?.requestPermission){
   $('status').textContent='Tap anywhere to allow the compass.';
   addEventListener('click',start,{once:true});
-}else start();
+}else{
+  start();
+  // Sensors requested during loading may stay silent, so reconnect until data arrives
+  const type='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
+  const reconnect=()=>{
+    if(gotData||document.hidden)return;
+    removeEventListener(type,onOrient);
+    addEventListener(type,onOrient);
+  };
+  const timer=setInterval(()=>gotData?clearInterval(timer):reconnect(),1000);
+  ['focus','pageshow','pointerdown'].forEach(n=>addEventListener(n,reconnect));
+  document.addEventListener('visibilitychange',reconnect);
+}
 $('calBtn').onclick=()=>openCal('Do this whenever the direction looks wrong.');
 $('close').onclick=closeCal;
 
