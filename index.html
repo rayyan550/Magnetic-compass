@@ -14,7 +14,7 @@ main{width:100%;max-width:420px;min-height:100%;padding:16px;display:flex;flex-d
 #heading{font-size:4.5rem;font-weight:200;font-variant-numeric:tabular-nums;line-height:1}
 #dir{font-size:1.2rem;color:var(--gold)}
 .dim{color:var(--dim);font-size:.9rem}
-#compass{width:min(100%,360px,50vh);touch-action:none}
+#compass{width:min(100%,360px,50vh);user-select:none}
 .buttons{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 button{font:inherit;padding:11px 18px;border-radius:30px;border:1px solid var(--dim);background:none;color:var(--ink)}
 button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -43,10 +43,11 @@ progress{width:240px;accent-color:var(--gold)}
     <circle id="bubble" r="11" fill="none" stroke="var(--gold)" stroke-width="2"/>
   </svg>
   <div>
-    <p id="status">Starting compass…</p>
+    <p id="status">Tap Start to use the phone’s compass.</p>
     <p class="dim" id="extra">Hold the phone flat.</p>
   </div>
   <div class="buttons">
+    <button class="primary" id="start">Start</button>
     <button id="calBtn">Calibrate</button>
   </div>
 </main>
@@ -82,7 +83,7 @@ for(let a=0;a<360;a+=5){
 }
 $('dial').innerHTML=s;
 
-let target=0, shown=0, live=false, gotData=false;
+let target=0, shown=0, gotData=false;
 const norm=d=>((d%360)+360)%360;
 const diff=(a,b)=>norm(a-b+180)-180;
 
@@ -141,7 +142,7 @@ function onOrient(e){
     return;
   }
   h=norm(h+(screen.orientation?.angle||0));
-  gotData=true;live=true;
+  gotData=true;
   target=h;
   $('status').textContent='Live, magnetic north';
 
@@ -174,43 +175,22 @@ async function start(){
       if(await DeviceOrientationEvent.requestPermission()!=='granted')throw 0;
       if(window.DeviceMotionEvent?.requestPermission)await DeviceMotionEvent.requestPermission().catch(()=>{});
     }
-  }catch(e){$('status').textContent='Motion access was blocked. Allow it in browser settings, then reopen the app.';return}
+  }catch(e){$('status').textContent='Motion access was blocked. Allow it in browser settings, then tap Start.';return}
   addEventListener('ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation',onOrient);
   addEventListener('devicemotion',onMotion);
   $('status').textContent='Waiting for the sensor…';
+  $('start').hidden=true;
   setTimeout(()=>{
     if(!gotData){
       $('status').textContent='No compass data. Use a phone, and open the page directly in Chrome or Safari.';
+      $('start').hidden=false;
     }
   },3000);
 }
 
-// iPhone only allows the permission request after a tap; other phones start at once
-if(window.DeviceOrientationEvent?.requestPermission){
-  $('status').textContent='Tap anywhere to allow the compass.';
-  addEventListener('click',start,{once:true});
-}else{
-  start();
-  // Sensors requested during loading may stay silent, so reconnect until data arrives
-  const type='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
-  const reconnect=()=>{
-    if(gotData||document.hidden)return;
-    removeEventListener(type,onOrient);
-    addEventListener(type,onOrient);
-  };
-  const timer=setInterval(()=>gotData?clearInterval(timer):reconnect(),1000);
-  ['focus','pageshow','pointerdown'].forEach(n=>addEventListener(n,reconnect));
-  document.addEventListener('visibilitychange',reconnect);
-}
+$('start').onclick=start;
 $('calBtn').onclick=()=>openCal('Do this whenever the direction looks wrong.');
 $('close').onclick=closeCal;
-
-// Drag to try without a sensor
-let drag=null;
-const angle=e=>{const r=$('compass').getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI};
-$('compass').onpointerdown=e=>{if(!live){drag=angle(e);$('compass').setPointerCapture(e.pointerId)}};
-$('compass').onpointermove=e=>{if(drag!==null&&!live){const a=angle(e);target=norm(target-diff(a,drag));drag=a}};
-$('compass').onpointerup=$('compass').onpointercancel=()=>drag=null;
 </script>
 <script>
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
